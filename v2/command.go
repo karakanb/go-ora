@@ -58,6 +58,8 @@ type defaultStmt struct {
 	autoClose         bool
 	temporaryLobs     [][]byte
 	multiSet          []RefCursor
+	rawChecked        bool
+	rawColumns        bool
 }
 
 func (stmt *defaultStmt) CanAutoClose() bool {
@@ -805,6 +807,10 @@ func (stmt *defaultStmt) read(resultSet *ResultSet) (err error) {
 								//_, err = session.GetClr()
 							}
 						}
+					}
+				} else if stmt.useRawColumns() {
+					if err = resultSet.readRawRow(session, stmt.columns); err != nil {
+						return err
 					}
 				} else {
 					newRow := make(Row, resultSet.columnCount)

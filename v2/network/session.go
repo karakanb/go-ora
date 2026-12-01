@@ -2067,3 +2067,43 @@ func (session *Session) WriteKeyVal(buffer *bytes.Buffer, key []byte, val []byte
 // 	}
 // 	return
 // }
+
+// AppendClr reads a CLR value like GetClr but appends its bytes to dst instead
+// of allocating. It returns the extended buffer and whether the value is null.
+func (session *Session) AppendClr(dst []byte) ([]byte, bool, error) {
+	nb, err := session.GetByte()
+	if err != nil {
+		return dst, false, err
+	}
+	if nb == 0 || nb == 0xFF || nb == 0xFD {
+		return dst, true, nil
+	}
+	if nb != 0xFE {
+		chunk, err := session.GetBytes(int(nb))
+		if err != nil {
+			return dst, false, err
+		}
+		return append(dst, chunk...), false, nil
+	}
+	for {
+		var chunkSize int
+		if session.UseBigClrChunks {
+			chunkSize, err = session.GetInt(4, true, true)
+		} else {
+			var b byte
+			b, err = session.GetByte()
+			chunkSize = int(b)
+		}
+		if err != nil {
+			return dst, false, err
+		}
+		if chunkSize <= 0 {
+			return dst, false, nil
+		}
+		chunk, err := session.GetBytes(chunkSize)
+		if err != nil {
+			return dst, false, err
+		}
+		dst = append(dst, chunk...)
+	}
+}

@@ -41,6 +41,9 @@ type ConnectionConfig struct {
 	TraceDir      string
 	PrefetchRows  int
 	Lob           LobFetch
+	// RawColumns keeps fetched values of simple column types as raw bytes,
+	// read through DataSet.NextRaw instead of driver values.
+	RawColumns bool
 }
 
 func (config *ConnectionConfig) ConnectionData() string {
@@ -280,6 +283,8 @@ func ParseConfig(dsn string) (*ConnectionConfig, error) {
 			fallthrough
 		case "ENABLE URGENT DATA TRANSPORT":
 			config.EnableOOB = true
+		case "RAW_COLUMNS":
+			config.RawColumns = strings.EqualFold(val[0], "TRUE")
 		case "PREFETCH_ROWS":
 			config.PrefetchRows, err = strconv.Atoi(val[0])
 			if err != nil {

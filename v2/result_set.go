@@ -23,6 +23,7 @@ type ResultSet struct {
 	index           int
 	parent          StmtInterface
 	lastErr         error
+	raw             rawRows
 }
 
 func (resultSet *ResultSet) load(session *network.Session) error {
