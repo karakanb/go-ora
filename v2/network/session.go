@@ -52,9 +52,12 @@ type Session struct {
 	Context        *SessionContext
 	sendPcks       []PacketInterface
 	inBuffer       []byte
-	outBuffer      bytes.Buffer
-	index          int
-	breakIndex     int
+	// shifted counts bytes dropped from the front of inBuffer by compaction,
+	// so code that saves an index across reads can adjust it.
+	shifted    int
+	outBuffer  bytes.Buffer
+	index      int
+	breakIndex int
 	// doneContext       []chan struct{}
 	TimeZone          []byte
 	TTCVersion        uint8
@@ -782,10 +785,34 @@ func (session *Session) processMarker() error {
 }
 
 func (session *Session) Peek(numBytes int) ([]byte, error) {
-	oldIndex := session.index
+	oldIndex, shifted := session.index, session.shifted
 	ret, err := session.read(numBytes)
-	session.index = oldIndex
+	session.index = oldIndex - (session.shifted - shifted)
 	return ret, err
+}
+
+// appendInBuffer adds a received packet to the input buffer. Bytes already
+// read are dropped by moving the unread tail into a new buffer, so a large
+// response does not keep growing (and re-copying) one buffer. Existing
+// buffers are never modified, so slices returned by earlier reads stay valid.
+func (session *Session) appendInBuffer(data []byte) {
+	if session.index == 0 {
+		session.inBuffer = append(session.inBuffer, data...)
+		return
+	}
+	tail := session.inBuffer[session.index:]
+	buf := make([]byte, len(tail)+len(data))
+	copy(buf, tail)
+	copy(buf[len(tail):], data)
+	shift := session.index
+	session.inBuffer = buf
+	session.index = 0
+	session.shifted += shift
+	if session.breakIndex >= shift {
+		session.breakIndex -= shift
+	} else {
+		session.breakIndex = 0
+	}
 }
 
 // Read numBytes of data from input buffer if requested data is larger
@@ -900,7 +927,7 @@ func (session *Session) read(numBytes int) ([]byte, error) {
 	// 		}
 	// 	}
 	// }
-	ret := session.inBuffer[session.index : session.index+numBytes]
+	ret := session.inBuffer[session.index : session.index+numBytes : session.index+numBytes]
 	session.index += numBytes
 	if len(ret) < requiredLen {
 		return nil, errors.New("buffer under-run during read operation")
@@ -1123,7 +1150,7 @@ func (session *Session) readPacket() (PacketInterface, error) {
 				session.Disconnect()
 				err = driver.ErrBadConn
 			}
-			session.inBuffer = append(session.inBuffer, dataPck.buffer...)
+			session.appendInBuffer(dataPck.buffer)
 		}
 		return nil, err
 	case MARKER:
@@ -1638,7 +1665,7 @@ func (session *Session) GetInt(size int, compress bool, bigEndian bool) (int, er
 
 // GetNullTermString read a null terminated string from input buffer
 func (session *Session) GetNullTermString(maxSize int) (result string, err error) {
-	oldIndex := session.index
+	oldIndex, shifted := session.index, session.shifted
 	temp, err := session.read(maxSize)
 	if err != nil {
 		return
@@ -1646,7 +1673,7 @@ func (session *Session) GetNullTermString(maxSize int) (result string, err error
 	find := bytes.Index(temp, []byte{0})
 	if find > 0 {
 		result = string(temp[:find])
-		session.index = oldIndex + find + 1
+		session.index = oldIndex - (session.shifted - shifted) + find + 1
 	} else {
 		result = string(temp)
 	}
@@ -2106,4 +2133,30 @@ func (session *Session) AppendClr(dst []byte) ([]byte, bool, error) {
 		}
 		dst = append(dst, chunk...)
 	}
+}
+
+// GetClrRef reads a CLR value without copying when it arrives in one chunk:
+// the returned slice points into the input buffer, which is never modified
+// once filled. Chunked values are appended to arena instead. It returns the
+// value, the extended arena and whether the value is null.
+func (session *Session) GetClrRef(arena []byte) ([]byte, []byte, bool, error) {
+	nb, err := session.Peek(1)
+	if err != nil {
+		return nil, arena, false, err
+	}
+	switch nb[0] {
+	case 0, 0xFF, 0xFD:
+		session.index++
+		return nil, arena, true, nil
+	case 0xFE:
+		start := len(arena)
+		arena, null, err := session.AppendClr(arena)
+		if err != nil || null {
+			return nil, arena, null, err
+		}
+		return arena[start:len(arena):len(arena)], arena, false, nil
+	}
+	session.index++
+	value, err := session.GetBytes(int(nb[0]))
+	return value, arena, false, err
 }

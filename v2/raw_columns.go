@@ -67,17 +67,15 @@ func (resultSet *ResultSet) readRawRow(session *network.Session, columns []Param
 				col.DataType == RAW && col.MaxLen == 0 {
 				raw.last[i] = nil
 			} else {
-				start := len(raw.arena)
-				var null bool
-				var err error
-				raw.arena, null, err = session.AppendClr(raw.arena)
+				value, arena, null, err := session.GetClrRef(raw.arena)
 				if err != nil {
 					return err
 				}
+				raw.arena = arena
 				if null {
 					raw.last[i] = nil
 				} else {
-					raw.last[i] = raw.arena[start:len(raw.arena):len(raw.arena)]
+					raw.last[i] = value
 				}
 			}
 		}
@@ -124,9 +122,10 @@ func (dataSet *DataSet) NextRaw(dest [][]byte) error {
 		if !rs.parent.hasMoreRows() {
 			return io.EOF
 		}
-		capacity := len(raw.arena)
-		raw.arena = make([]byte, 0, capacity)
-		raw.cells = raw.cells[:0:0]
+		// Values point into the previous arena and network buffers, which the
+		// caller may still hold, so start new ones instead of reusing them.
+		raw.arena = nil
+		raw.cells = make([][]byte, 0, len(raw.cells))
 		raw.rows, raw.next = 0, 0
 		if err := rs.parent.fetch(rs); err != nil {
 			return err
