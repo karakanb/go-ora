@@ -13,7 +13,12 @@ import (
 // Callers read them with DataSet.NextRaw. Statements with other column types
 // are decoded as usual.
 
-var ErrRawColumnsUnavailable = errors.New("raw columns are not available for this result set")
+var (
+	ErrRawColumnsUnavailable = errors.New("raw columns are not available for this result set")
+	// ErrRawColumnsActive is returned by Next for a result set holding raw
+	// values, which only NextRaw can read.
+	ErrRawColumnsActive = errors.New("result set holds raw column values; read it with DataSet.NextRaw")
+)
 
 type rawRows struct {
 	active bool

@@ -269,6 +269,9 @@ func (resultSet *ResultSet) Next_() bool {
 
 // Next implement method need for sql.Rows interface
 func (resultSet *ResultSet) Next(dest []driver.Value) error {
+	if resultSet.raw.active {
+		return ErrRawColumnsActive
+	}
 	hasMoreRows := resultSet.parent.hasMoreRows()
 	noOfRowsToFetch := len(resultSet.rows) // dataSet.parent.noOfRowsToFetch()
 	// if noOfRowsToFetch == 0 {
