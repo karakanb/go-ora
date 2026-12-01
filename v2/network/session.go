@@ -1693,7 +1693,10 @@ func (session *Session) GetClr() (output []byte, err error) {
 		if err != nil {
 			return
 		}
-		tempBuffer.Write(chunk)
+		// One exact allocation instead of growing a bytes.Buffer.
+		output = make([]byte, len(chunk))
+		copy(output, chunk)
+		return
 	}
 	output = tempBuffer.Bytes()
 	return
