@@ -75,7 +75,6 @@ func (conv *StringConverter) Encode(input string) []byte {
 	if len(input) == 0 {
 		return nil
 	}
-	temp := utf16.Encode([]rune(input))
 	switch conv.LangID {
 	case 870:
 		fallthrough
@@ -87,6 +86,7 @@ func (conv *StringConverter) Encode(input string) []byte {
 		// utf-8 encoding
 		return []byte(input)
 	case 2000:
+		temp := utf16.Encode([]rune(input))
 		output := make([]byte, 0, len(temp)*2)
 		for x := 0; x < len(temp); x++ {
 			tempbyte := []byte{0, 0}
@@ -95,6 +95,7 @@ func (conv *StringConverter) Encode(input string) []byte {
 		}
 		return output
 	case 2002:
+		temp := utf16.Encode([]rune(input))
 		output := make([]byte, 0, len(temp)*2)
 		for x := 0; x < len(temp); x++ {
 			tempbyte := []byte{0, 0}
@@ -106,6 +107,7 @@ func (conv *StringConverter) Encode(input string) []byte {
 		if conv.eBuffer == nil {
 			return []byte(input)
 		}
+		temp := utf16.Encode([]rune(input))
 		output := make([]byte, 0, len(temp))
 		for x := 0; x < len(temp); x++ {
 			if ch, ok := conv.eBuffer[int(temp[x])]; ok {
